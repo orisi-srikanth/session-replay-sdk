@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Brightcone SDK bundle smoke test</title>
+  </head>
+  <body>
+    <button id="test-action" type="button">Test click</button>
+    <input id="private-value" type="password" value="must-not-be-recorded" />
+    <script
+      src="../dist/replay.js"
+      data-project-key="bc_live_A12345678901234567890127"
+      data-api-base-url="http://127.0.0.1:8000/api/v1"
+      defer
+    ></script>
+  </body>
+</html>
