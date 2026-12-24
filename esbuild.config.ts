@@ -13,12 +13,16 @@ const result = await build({
   entryPoints: ["src/index.ts"],
   bundle: true,
   platform: "browser",
-  target: ["es2020"],
+  target: ["es2017"],
   format: "iife",
   outfile: outputFile,
   minify: true,
-  sourcemap: "linked",
+  sourcemap: process.env.REPLAY_SOURCEMAP === "linked" ? "linked" : "external",
   legalComments: "none",
+  define: {
+    "process.env.LANG": '""',
+    "process.env.NODE_ENV": '"production"',
+  },
   nodePaths: [resolve(packageRoot, "node_modules")],
   metafile: true,
 });
@@ -38,6 +42,6 @@ if (!output || externalImports.length > 0) {
 const { size } = await stat(outputFile);
 if (size === 0) throw new Error("The SDK bundle is empty.");
 
-console.log(`Built ${outputFile} (${size.toLocaleString("en-US")} bytes), target es2020.`);
+console.log(`Built ${outputFile} (${size.toLocaleString("en-US")} bytes), target es2017.`);
 console.log(`Source map: ${outputFile}.map`);
 console.log("Bundle has no external runtime imports.");

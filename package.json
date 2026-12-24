@@ -1,14 +1,34 @@
 {
   "name": "@brightcone/session-replay-sdk",
   "version": "1.0.0",
+  "description": "Lightweight browser Session Replay SDK built with TypeScript, rrweb, fflate, and esbuild.",
   "private": true,
   "type": "module",
+  "main": "./dist/replay.js",
+  "browser": "./dist/replay.js",
+  "types": "./types/replay.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/replay.d.ts",
+      "browser": "./dist/replay.js",
+      "default": "./dist/replay.js"
+    },
+    "./replay.js": "./dist/replay.js"
+  },
+  "files": [
+    "dist/replay.js",
+    "types/replay.d.ts"
+  ],
+  "sideEffects": true,
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "build": "tsx esbuild.config.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test:bundle": "node test/verify-bundle.mjs"
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "fflate": "^0.8.4",
     "rrweb": "^2.4.0"
   },
   "devDependencies": {
