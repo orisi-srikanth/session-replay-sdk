@@ -53,7 +53,7 @@ function createController(
   limits?: RuntimeSessionLimits,
 ): SdkController {
   validateOptions(options);
-  const projectKey = options.projectKey ?? script?.dataset.project ?? script?.dataset.projectKey;
+  const projectKey = options.projectKey ?? script?.dataset.projectKey;
   if (!projectKey || !PROJECT_KEY_PATTERN.test(projectKey)) {
     throw new Error("A valid backend-issued Brightcone project key is required.");
   }
@@ -325,7 +325,7 @@ function installGlobalApi(script: HTMLScriptElement | null): void {
     emitUpgrade: (reason) => window.__brightconeReplay?.emitUpgrade(reason),
     canAutoStartOnConsent: () => Boolean(script) && script?.dataset.autoStart !== "false",
     resolveConfigParams: (options) => ({
-      projectKey: options.projectKey ?? script?.dataset.project ?? script?.dataset.projectKey,
+      projectKey: options.projectKey ?? script?.dataset.projectKey,
       apiBaseUrl: options.apiBaseUrl ?? script?.dataset.apiBaseUrl,
     }),
     reportError: (error) => reportSdkError({ onError: lastErrorHandler }, error),

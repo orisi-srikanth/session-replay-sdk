@@ -99,6 +99,6 @@ export function findScriptElement(): HTMLScriptElement | null {
   if (document.currentScript instanceof HTMLScriptElement) {
     return document.currentScript;
   }
-  const candidate = document.querySelector("script[data-project], script[data-project-key]");
+  const candidate = document.querySelector("script[data-project-key]");
   return candidate instanceof HTMLScriptElement ? candidate : null;
 }
