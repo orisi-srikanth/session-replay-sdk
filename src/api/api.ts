@@ -107,6 +107,11 @@ export function createReplayApiController(hooks: ReplayApiHooks): ReplayApiContr
       fail("Recording cannot start while consent is denied.");
       return;
     }
+    if (merged.requireConsent === true && consentState !== "granted") {
+      startedOnce = true;
+      pendingActions = [];
+      return;
+    }
     const respectDnt = merged.respectDnt ?? true;
     lastRespectDnt = respectDnt;
     if (isPrivacyBlocked(respectDnt)) {

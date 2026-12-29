@@ -40,7 +40,9 @@ export function parseRemoteConfig(raw: unknown): RemoteProjectConfig | null {
   const boolFields: Array<[keyof RemoteProjectConfig, unknown]> = [
     ["allowUpgrade", record.allowUpgrade ?? record.allow_upgrade],
     ["respectDnt", record.respectDnt ?? record.respect_dnt],
+    ["requireConsent", record.requireConsent ?? record.require_consent],
     ["maskAllInputs", record.maskAllInputs ?? record.mask_all_inputs],
+    ["phi", record.phi],
     ["networkMonitoring", record.networkMonitoring ?? record.network_monitoring],
     ["webVitals", record.webVitals ?? record.web_vitals],
   ];
@@ -50,6 +52,12 @@ export function parseRemoteConfig(raw: unknown): RemoteProjectConfig | null {
       if (typeof val !== "boolean") return null;
       (config as unknown as Record<string, unknown>)[key] = val;
     }
+  }
+
+  const maskingMode = record.maskingMode ?? record.masking_mode;
+  if (maskingMode !== undefined) {
+    if (maskingMode !== "strict" && maskingMode !== "inputs" && maskingMode !== "off") return null;
+    config.maskingMode = maskingMode;
   }
 
   const excessiveScroll = record.excessiveScroll ?? record.excessive_scroll;
@@ -104,6 +112,12 @@ export function parseRemoteConfig(raw: unknown): RemoteProjectConfig | null {
   if (blockedSelectors !== undefined) {
     if (!isValidStringArray(blockedSelectors, CONFIG_BOUNDS.maxBlockedSelectors)) return null;
     config.blockedSelectors = blockedSelectors.slice();
+  }
+
+  const maskSelectors = record.maskSelectors ?? record.mask_selectors;
+  if (maskSelectors !== undefined) {
+    if (!isValidStringArray(maskSelectors, CONFIG_BOUNDS.maxBlockedSelectors, true)) return null;
+    config.maskSelectors = maskSelectors.slice();
   }
 
   const excludedPages = record.excludedPages ?? record.excluded_pages;

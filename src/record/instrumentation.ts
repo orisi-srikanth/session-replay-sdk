@@ -121,7 +121,13 @@ export function startInstrumentation(params: {
           page_url: safePageUrl(window.location.href),
         }, event.timestamp);
       },
-      { blockedSelectors, maskAllInputs: options.maskAllInputs },
+      {
+        blockedSelectors,
+        maskSelectors: options.maskSelectors,
+        maskAllInputs: options.maskAllInputs,
+        maskingMode: options.maskingMode,
+        phi: options.phi,
+      },
       (error) => onRecordingFailure(error, "rrweb_runtime_error"),
     ));
   } catch (error) {

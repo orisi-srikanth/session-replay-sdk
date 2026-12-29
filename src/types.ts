@@ -2,12 +2,18 @@ export type SessionStopReason = "logout" | "session_expired" | "recording_stoppe
 
 export type ConsentState = "unknown" | "granted" | "denied";
 
+export type MaskingMode = "strict" | "inputs" | "off";
+
 export interface RemoteProjectConfig {
   enabled: boolean;
   sampleRate?: number;
   allowUpgrade?: boolean;
   respectDnt?: boolean;
+  requireConsent?: boolean;
+  maskingMode?: MaskingMode;
   maskAllInputs?: boolean;
+  maskSelectors?: string[];
+  phi?: boolean;
   networkMonitoring?: boolean;
   webVitals?: boolean;
   excessiveScroll?: {
@@ -38,8 +44,12 @@ export interface ReplaySdkOptions {
   maxRetries?: number;
   maxPayloadBytes?: number;
   blockedSelectors?: string[];
+  maskSelectors?: string[];
   excludedPages?: string[];
   consent?: boolean | (() => boolean);
+  requireConsent?: boolean;
+  maskingMode?: MaskingMode;
+  phi?: boolean;
   remoteConfig?: boolean;
   configTimeoutMs?: number;
   sampleRate?: number;

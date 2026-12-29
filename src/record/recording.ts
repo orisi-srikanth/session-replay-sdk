@@ -12,7 +12,7 @@ export interface RecordingEventMeta {
 
 export function startRecording(
   emit: (event: eventWithTime, meta?: RecordingEventMeta) => void,
-  options: Pick<ReplaySdkOptions, "blockedSelectors" | "maskAllInputs">,
+  options: Pick<ReplaySdkOptions, "blockedSelectors" | "maskSelectors" | "maskAllInputs" | "maskingMode" | "phi">,
   onError: (error: Error) => void,
 ): () => void {
   let stopped = false;
@@ -100,9 +100,20 @@ export function startRecording(
     emit(event, isScheduled ? { isScheduledSnapshot: true } : undefined);
   };
 
+  const effectiveMaskAllInputs =
+    options.phi === true || options.maskingMode === "strict"
+      ? true
+      : options.maskingMode === "off"
+        ? false
+        : (options.maskAllInputs ?? true);
+  const maskTextSelector = [
+    MASKED_SUBTREE_SELECTOR,
+    ...(options.maskSelectors ?? []),
+  ].join(",");
+
   const stop = record({
     emit: handleEmit,
-    maskAllInputs: options.maskAllInputs ?? true,
+    maskAllInputs: effectiveMaskAllInputs,
     maskInputOptions: {
       password: true,
       email: true,
@@ -122,7 +133,7 @@ export function startRecording(
       week: true,
     },
     maskInputFn: (text) => (text.length > 0 ? "*".repeat(Math.min(text.length, 16)) : ""),
-    maskTextSelector: MASKED_SUBTREE_SELECTOR,
+    maskTextSelector,
     maskTextFn: (text) => (text.trim().length > 0 ? text.replace(/\S/g, "*") : text),
     blockSelector: [
       ...DEFAULT_BLOCKED_SELECTORS,

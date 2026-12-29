@@ -68,6 +68,13 @@ function createController(
       throw new Error(`Invalid blocked selector: ${selector}`);
     }
   });
+  options.maskSelectors?.forEach((selector) => {
+    try {
+      document.querySelector(selector);
+    } catch {
+      throw new Error(`Invalid mask selector: ${selector}`);
+    }
+  });
   options.excludedPages?.forEach((path) => {
     if (!path.trim()) throw new Error("Excluded page entries must not be blank.");
   });

@@ -26,12 +26,16 @@ const ALLOWED_SET_KEYS = new Set<string>([
   "maxRetries",
   "maxPayloadBytes",
   "blockedSelectors",
+  "maskSelectors",
   "excludedPages",
   "remoteConfig",
   "configTimeoutMs",
   "sampleRate",
   "allowUpgrade",
   "respectDnt",
+  "requireConsent",
+  "maskingMode",
+  "phi",
   "networkMonitoring",
   "webVitals",
 ]);
@@ -135,16 +139,24 @@ export function validateSetEntry(
       value: settingKey === "userId" ? pseudonymizeUserId(valCheck.value) : valCheck.value,
     };
   }
-  if (settingKey === "blockedSelectors" || settingKey === "excludedPages") {
+  if (settingKey === "blockedSelectors" || settingKey === "maskSelectors" || settingKey === "excludedPages") {
     if (!Array.isArray(value) || !value.every((entry) => typeof entry === "string")) {
       return { ok: false, error: `${settingKey} must be an array of strings.` };
     }
     return { ok: true, key: settingKey, value: value.slice() };
   }
+  if (settingKey === "maskingMode") {
+    if (value !== "strict" && value !== "inputs" && value !== "off") {
+      return { ok: false, error: 'maskingMode must be "strict", "inputs", or "off".' };
+    }
+    return { ok: true, key: settingKey, value };
+  }
   if (
     settingKey === "remoteConfig" ||
     settingKey === "allowUpgrade" ||
     settingKey === "respectDnt" ||
+    settingKey === "requireConsent" ||
+    settingKey === "phi" ||
     settingKey === "networkMonitoring" ||
     settingKey === "webVitals"
   ) {
@@ -171,6 +183,7 @@ export function mergeOptions(base: ReplaySdkOptions, override?: ReplaySdkOptions
     ...base,
     ...override,
     blockedSelectors: override.blockedSelectors ?? base.blockedSelectors,
+    maskSelectors: override.maskSelectors ?? base.maskSelectors,
     excludedPages: override.excludedPages ?? base.excludedPages,
   };
 }
@@ -207,12 +220,16 @@ export function mergeRemoteConfig(
     sampleRate: remote.sampleRate ?? base.sampleRate,
     allowUpgrade: remote.allowUpgrade ?? base.allowUpgrade,
     respectDnt: remote.respectDnt ?? base.respectDnt,
+    requireConsent: remote.requireConsent ?? base.requireConsent,
+    maskingMode: remote.maskingMode ?? base.maskingMode,
     maskAllInputs: remote.maskAllInputs ?? base.maskAllInputs,
+    phi: remote.phi ?? base.phi,
     networkMonitoring: remote.networkMonitoring ?? base.networkMonitoring,
     webVitals: remote.webVitals ?? base.webVitals,
     excessiveScroll: remote.excessiveScroll ?? base.excessiveScroll,
     quickBack: remote.quickBack ?? base.quickBack,
     blockedSelectors: uniqueStrings(base.blockedSelectors, remote.blockedSelectors),
+    maskSelectors: uniqueStrings(base.maskSelectors, remote.maskSelectors),
     excludedPages: uniqueStrings(base.excludedPages, remote.excludedPages),
     batchSize: remote.batchSize ?? base.batchSize,
     flushIntervalMs: remote.flushIntervalMs ?? base.flushIntervalMs,
