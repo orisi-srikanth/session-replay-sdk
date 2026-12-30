@@ -4,7 +4,6 @@ import {
   computeSingleEventLimit,
   nextSafeChunkEnd,
   normalizeEventTimestamp,
-  SDK_VERSION,
   TRANSPORT_DEFAULTS,
   utf8ByteLength,
   type QueuedItem,
@@ -214,7 +213,7 @@ export class BatchQueue {
     return null;
   }
 
-  private serialize(items: QueuedItem[], batchSeq: number): string {
+  private serialize(items: QueuedItem[], _batchSeq: number): string {
     const events: ReplayEvent[] = [];
     const eventChunks: IngestEventChunk[] = [];
     for (let index = 0; index < items.length; index += 1) {
@@ -222,19 +221,7 @@ export class BatchQueue {
       if (item.kind === "event") events.push(item.event);
       else eventChunks.push(item.chunk);
     }
-    const batch: Record<string, unknown> = {
-      project_key: this.config.projectKey,
-      session_id: this.config.getSessionId(),
-      batch_seq: batchSeq,
-      sdk_version: this.config.sdkVersion ?? SDK_VERSION,
-      client_ts: new Date().toISOString(),
-    };
-    const visitorId = this.config.getVisitorId?.();
-    if (visitorId) batch.visitor_id = visitorId;
-    const pageSeq = this.config.getPageSeq?.();
-    if (typeof pageSeq === "number" && Number.isInteger(pageSeq) && pageSeq >= 0) {
-      batch.page_seq = pageSeq;
-    }
+    const batch: Record<string, unknown> = {};
     if (events.length > 0) batch.events = events;
     if (eventChunks.length > 0) batch.event_chunks = eventChunks;
     const pseudonymousUserId = this.config.getPseudonymousUserId();

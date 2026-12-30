@@ -20,8 +20,11 @@ function isIntegerInRange(value: unknown, min: number, max: number): value is nu
   return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 }
 
-function isUnitInterval(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+function normalizeSampleRate(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) {
+    return null;
+  }
+  return value > 1 ? value / 100 : value;
 }
 
 export function parseRemoteConfig(raw: unknown): RemoteProjectConfig | null {
@@ -33,8 +36,9 @@ export function parseRemoteConfig(raw: unknown): RemoteProjectConfig | null {
 
   const sampleRate = record.sampleRate ?? record.sample_rate;
   if (sampleRate !== undefined) {
-    if (!isUnitInterval(sampleRate)) return null;
-    config.sampleRate = sampleRate;
+    const normalized = normalizeSampleRate(sampleRate);
+    if (normalized === null) return null;
+    config.sampleRate = normalized;
   }
 
   const boolFields: Array<[keyof RemoteProjectConfig, unknown]> = [
@@ -108,7 +112,11 @@ export function parseRemoteConfig(raw: unknown): RemoteProjectConfig | null {
     config.quickBack = parsedQb;
   }
 
-  const blockedSelectors = record.blockedSelectors ?? record.blocked_selectors;
+  const blockedSelectors =
+    record.blockedSelectors ??
+    record.blocked_selectors ??
+    record.blockSelectors ??
+    record.block_selectors;
   if (blockedSelectors !== undefined) {
     if (!isValidStringArray(blockedSelectors, CONFIG_BOUNDS.maxBlockedSelectors)) return null;
     config.blockedSelectors = blockedSelectors.slice();

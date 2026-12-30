@@ -1,5 +1,6 @@
 import { CONFIG_BOUNDS, parseRemoteConfig } from "./config-parser";
 import { hashScope } from "../session/session-storage";
+import { resolveApiOriginPath } from "../transport/transport-utils";
 import type { RemoteProjectConfig } from "../types";
 
 export { CONFIG_BOUNDS, parseRemoteConfig } from "./config-parser";
@@ -33,17 +34,9 @@ const memoryCache = new Map<string, CachedConfigEntry>();
 const inFlightRequests = new Map<string, Promise<RemoteConfigResult>>();
 
 export function resolveConfigEndpoint(apiBaseUrl: string, projectKey: string): string {
-  const trimmed = apiBaseUrl.trim().replace(/\/+$/, "");
-  const parsed = new URL(trimmed);
-  let path = parsed.pathname.replace(/\/+$/, "");
-  if (path.endsWith("/ingest/events")) {
-    path = path.slice(0, -"/ingest/events".length);
-  }
+  const { origin, basePath } = resolveApiOriginPath(apiBaseUrl);
   const encodedKey = encodeURIComponent(projectKey.trim());
-  if (path.endsWith("/v1")) {
-    return `${parsed.origin}${path}/config/${encodedKey}`;
-  }
-  return `${parsed.origin}/v1/config/${encodedKey}`;
+  return `${origin}${basePath}/config/${encodedKey}`;
 }
 
 function getStorage(): Storage | null {

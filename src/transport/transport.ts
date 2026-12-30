@@ -10,21 +10,54 @@ import {
   createCompressionWorkerClient,
   type CompressionWorkerClient,
 } from "../worker/compression-worker";
-import { buildJsonFetchPayload, compressFetchPayload, trySendBeaconPayload } from "./transport-sender";
 import {
-  assertIntegerRange, getRetryDelayMs, isRetryableStatus, JSON_CONTENT_TYPE,
-  resolveIngestionEndpoint, SAFE_KEEPALIVE_BYTES, TRANSPORT_BOUNDS,
-  TRANSPORT_DEFAULTS, type QueuedItem, type TransportOptions, type TransportStats,
+  buildJsonFetchPayload,
+  compressFetchPayload,
+  sendSdkErrorReport,
+  trySendBeaconPayload,
+} from "./transport-sender";
+import {
+  assertIntegerRange,
+  buildReplayHeaders,
+  getRetryDelayMs,
+  isRetryableStatus,
+  JSON_CONTENT_TYPE,
+  resolveBeaconEndpoint,
+  resolveIngestionEndpoint,
+  resolveSdkErrorEndpoint,
+  SAFE_KEEPALIVE_BYTES,
+  SDK_VERSION,
+  TRANSPORT_BOUNDS,
+  TRANSPORT_DEFAULTS,
+  type QueuedItem,
+  type ReplayEnvelopeMeta,
+  type TransportOptions,
+  type TransportStats,
 } from "./transport-utils";
 
 export {
-  BEACON_CONTENT_TYPE, getRetryDelayMs, resolveIngestionEndpoint,
-  RETRY_BASE_DELAY_MS, RETRY_MAX_DELAY_MS, SAFE_KEEPALIVE_BYTES,
-  TRANSPORT_BOUNDS, TRANSPORT_DEFAULTS, type TransportOptions, type TransportStats,
+  BEACON_CONTENT_TYPE,
+  buildReplayHeaders,
+  getRetryDelayMs,
+  resolveBeaconEndpoint,
+  resolveIngestionEndpoint,
+  resolveSdkErrorEndpoint,
+  RETRY_BASE_DELAY_MS,
+  RETRY_MAX_DELAY_MS,
+  SAFE_KEEPALIVE_BYTES,
+  SCHEMA_VERSION,
+  TRANSPORT_BOUNDS,
+  TRANSPORT_DEFAULTS,
+  type ReplayEnvelopeMeta,
+  type TransportOptions,
+  type TransportStats,
 } from "./transport-utils";
+
+const MAX_SDK_ERROR_REPORTS = 5;
 
 export class EventTransport {
   private readonly endpoint: string;
+  private readonly sdkErrorEndpoint: string;
   private readonly buffer: BatchQueue;
   private readonly managePageExit: boolean;
   private readonly persistUnsent: boolean;
@@ -37,6 +70,7 @@ export class EventTransport {
   private discarded = false;
   private metadataPending: boolean;
   private failedBatches = 0;
+  private sdkErrorReportsSent = 0;
   private localBatchSeq = 0;
   private lastBatchSeq = 0;
 
@@ -52,6 +86,7 @@ export class EventTransport {
     this.managePageExit = options.managePageExit ?? true;
     this.persistUnsent = options.persistUnsentBatches ?? false;
     this.endpoint = resolveIngestionEndpoint(options.apiBaseUrl);
+    this.sdkErrorEndpoint = resolveSdkErrorEndpoint(options.apiBaseUrl);
     this.workerClient = createCompressionWorkerClient();
     this.buffer = new BatchQueue({
       projectKey: options.projectKey,
@@ -86,6 +121,31 @@ export class EventTransport {
     return this.options.getSessionId ? this.options.getSessionId() : this.options.sessionId;
   }
 
+  private buildEnvelopeMeta(sessionId: string, batchSeq: number): ReplayEnvelopeMeta {
+    return {
+      projectKey: this.options.projectKey,
+      sessionId,
+      visitorId: this.options.visitorId,
+      pageSeq: this.options.getPageSeq?.(),
+      batchSeq,
+      sdkVersion: this.options.sdkVersion ?? SDK_VERSION,
+      clientTs: Date.now(),
+      pageUrl: typeof window !== "undefined" ? window.location.href : undefined,
+    };
+  }
+
+  private reportError(stage: string, message: string, status?: number): void {
+    if (this.discarded || this.sdkErrorReportsSent >= MAX_SDK_ERROR_REPORTS) return;
+    this.sdkErrorReportsSent += 1;
+    sendSdkErrorReport(this.sdkErrorEndpoint, {
+      projectKey: this.options.projectKey,
+      sdkVersion: this.options.sdkVersion ?? SDK_VERSION,
+      stage,
+      message,
+      status,
+    });
+  }
+
   private recoverPersistedBatches(): void {
     const recovered = loadUnsentBatches(this.options.projectKey, this.getActiveSessionId());
     for (let index = 0; index < recovered.length; index += 1) {
@@ -102,7 +162,8 @@ export class EventTransport {
     byteLength: number,
   ): Promise<void> {
     if (this.discarded || this.disposed) return;
-    const status = await this.sendWithRetries([], body, byteLength, false);
+    const meta = this.buildEnvelopeMeta(sessionId, batchSeq);
+    const status = await this.sendWithRetries([], body, byteLength, false, meta);
     if (this.discarded) return;
     if (status === "sent" || status === "rejected") {
       removeUnsentBatch(this.options.projectKey, sessionId, batchSeq);
@@ -225,8 +286,10 @@ export class EventTransport {
     return pending;
   }
 
-  private trySendBeacon(body: string, byteLength: number): boolean {
-    return trySendBeaconPayload(this.endpoint, body, byteLength, this.discarded);
+  private trySendBeacon(batch: PreparedBatch): boolean {
+    const meta = this.buildEnvelopeMeta(this.getActiveSessionId(), batch.batchSeq);
+    const beaconEndpoint = resolveBeaconEndpoint(this.options.apiBaseUrl, meta);
+    return trySendBeaconPayload(beaconEndpoint, batch.body, batch.byteLength, this.discarded);
   }
 
   private persistBatch(batch: PreparedBatch): void {
@@ -246,10 +309,14 @@ export class EventTransport {
     }
     this.persistBatch(batch);
     this.buffer.markInFlight(batch.items);
+    const meta = this.buildEnvelopeMeta(this.getActiveSessionId(), batch.batchSeq);
     try {
       void fetch(this.endpoint, {
         method: "POST",
-        headers: { "Content-Type": JSON_CONTENT_TYPE },
+        headers: {
+          "Content-Type": JSON_CONTENT_TYPE,
+          ...buildReplayHeaders(meta),
+        },
         body: batch.body,
         credentials: "omit",
         keepalive: true,
@@ -268,6 +335,7 @@ export class EventTransport {
             this.failedBatches += 1;
             this.buffer.recordDropped(batch.items.length);
             this.buffer.removeItems(batch.items);
+            this.reportError("keepalive_rejected", "Batch rejected by collector", response.status);
             this.options.onError(new Error(`Replay ingestion rejected a batch (${response.status}).`));
             return;
           }
@@ -285,7 +353,7 @@ export class EventTransport {
     while (!this.discarded) {
       const batch = this.buffer.nextBatch(batchLimit, true, false);
       if (!batch) return;
-      if (this.trySendBeacon(batch.body, batch.byteLength)) {
+      if (this.trySendBeacon(batch)) {
         this.markMetadataSent();
         this.buffer.removeItems(batch.items);
         continue;
@@ -323,15 +391,16 @@ export class EventTransport {
         batch = this.buffer.nextBatch(this.options.maxPayloadBytes, true, true);
       }
       if (!batch) return;
-      if (isKeepaliveBatch && this.trySendBeacon(batch.body, batch.byteLength)) {
+      if (isKeepaliveBatch && this.trySendBeacon(batch)) {
         this.markMetadataSent();
         this.buffer.removeItems(batch.items);
         continue;
       }
+      const meta = this.buildEnvelopeMeta(this.getActiveSessionId(), batch.batchSeq);
       this.buffer.markInFlight(batch.items);
       let status: "sent" | "rejected" | "dropped";
       try {
-        status = await this.sendWithRetries(batch.items, batch.body, batch.byteLength, isKeepaliveBatch);
+        status = await this.sendWithRetries(batch.items, batch.body, batch.byteLength, isKeepaliveBatch, meta);
       } finally {
         this.buffer.unmarkInFlight(batch.items);
       }
@@ -353,13 +422,16 @@ export class EventTransport {
     body: string,
     byteLength: number,
     allowKeepalive: boolean,
+    meta: ReplayEnvelopeMeta,
   ): Promise<"sent" | "rejected" | "dropped"> {
+    const extraHeaders = buildReplayHeaders(meta);
     const useKeepalive = allowKeepalive && byteLength <= SAFE_KEEPALIVE_BYTES;
     const prepared = useKeepalive || byteLength <= GZIP_MIN_BYTES
-      ? buildJsonFetchPayload(body, byteLength, useKeepalive)
-      : await compressFetchPayload(body, byteLength, this.workerClient);
+      ? buildJsonFetchPayload(body, byteLength, useKeepalive, extraHeaders)
+      : await compressFetchPayload(body, byteLength, this.workerClient, extraHeaders);
 
     let lastError: Error | undefined;
+    let lastStatus: number | undefined;
     for (let attempt = 0; attempt <= this.options.maxRetries; attempt += 1) {
       if (this.discarded) return "dropped";
       for (const item of items) item.attempts += 1;
@@ -371,15 +443,18 @@ export class EventTransport {
           credentials: "omit",
           keepalive: prepared.keepalive,
         });
-        if (response.ok) return "sent";
+        if (response.ok) return "sent"; // 204 No Content is ok === true
+        lastStatus = response.status;
         void response.body?.cancel?.().catch(() => {});
         if (!isRetryableStatus(response.status)) {
           this.failedBatches += 1;
+          this.reportError("ingest_rejected", "Batch rejected by collector", response.status);
           this.options.onError(new Error(`Replay ingestion rejected a batch (${response.status}).`));
           return "rejected";
         }
         lastError = new Error(`Replay ingestion temporarily failed (${response.status}).`);
       } catch {
+        lastStatus = undefined;
         lastError = new Error("Replay ingestion could not reach the API.");
       }
       if (this.discarded) return "dropped";
@@ -390,6 +465,7 @@ export class EventTransport {
 
     if (this.discarded) return "dropped";
     this.failedBatches += 1;
+    this.reportError("ingest_retry_exhausted", lastError?.message ?? "retry limit reached", lastStatus);
     this.options.onError(lastError ?? new Error("Replay ingestion retry limit was reached."));
     return "dropped";
   }

@@ -15,7 +15,7 @@ export interface PreparedFetchPayload {
 }
 
 export function trySendBeaconPayload(
-  endpoint: string,
+  beaconEndpoint: string,
   body: string,
   byteLength: number,
   discarded: boolean,
@@ -32,15 +32,20 @@ export function trySendBeaconPayload(
   try {
     const beaconBody = new Blob([body], { type: BEACON_CONTENT_TYPE });
     if (beaconBody.size === 0 || beaconBody.size > SAFE_KEEPALIVE_BYTES) return false;
-    return navigator.sendBeacon(endpoint, beaconBody);
+    return navigator.sendBeacon(beaconEndpoint, beaconBody);
   } catch {
     return false;
   }
 }
 
-export function buildJsonFetchPayload(body: string, byteLength: number, keepalive: boolean): PreparedFetchPayload {
+export function buildJsonFetchPayload(
+  body: string,
+  byteLength: number,
+  keepalive: boolean,
+  extraHeaders: Record<string, string> = {},
+): PreparedFetchPayload {
   return {
-    headers: { "Content-Type": JSON_CONTENT_TYPE },
+    headers: { "Content-Type": JSON_CONTENT_TYPE, ...extraHeaders },
     body,
     payloadBytes: byteLength,
     keepalive,
@@ -51,6 +56,7 @@ export async function compressFetchPayload(
   body: string,
   byteLength: number,
   workerClient: CompressionWorkerClient,
+  extraHeaders: Record<string, string> = {},
 ): Promise<PreparedFetchPayload> {
   const compression = await compressPayload(body, {
     workerCompress: workerClient.isAvailable()
@@ -62,11 +68,45 @@ export async function compressFetchPayload(
       headers: {
         "Content-Type": JSON_CONTENT_TYPE,
         "Content-Encoding": GZIP_CONTENT_ENCODING,
+        ...extraHeaders,
       },
       body: compression.body as unknown as BodyInit,
       payloadBytes: compression.byteLength,
       keepalive: false,
     };
   }
-  return buildJsonFetchPayload(body, byteLength, false);
+  return buildJsonFetchPayload(body, byteLength, false, extraHeaders);
+}
+
+export function sendSdkErrorReport(
+  endpoint: string,
+  payload: {
+    projectKey: string;
+    sdkVersion: string;
+    stage: string;
+    message: string;
+    status?: number;
+  },
+): void {
+  try {
+    const body = JSON.stringify({
+      project_key: payload.projectKey,
+      sdk_version: payload.sdkVersion,
+      stage: payload.stage,
+      message: payload.message.slice(0, 300),
+      status: payload.status,
+      ts: Date.now(),
+    });
+    if (typeof fetch === "function") {
+      void fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": JSON_CONTENT_TYPE },
+        body,
+        credentials: "omit",
+        keepalive: true,
+      }).catch(() => {});
+    }
+  } catch {
+    // Telemetry must never throw into host site.
+  }
 }
